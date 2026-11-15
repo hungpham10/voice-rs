@@ -177,6 +177,9 @@ struct TrainArgs {
     /// Cắt gradient toàn cục nếu L2 norm vượt quá này (0 = tắt).
     #[arg(long, default_value_t = 1.0)]
     clip_norm: f64,
+    /// Trọng số regularize RMS của z về 1.0 (chống blowup z → NaN backward).
+    #[arg(long, default_value_t = 0.1)]
+    z_reg: f64,
     /// Cứ bao nhiêu bước đo val một lần.
     #[arg(long, default_value_t = 50)]
     val_every: usize,
@@ -432,6 +435,7 @@ fn run_train(a: TrainArgs) -> Result<ExitCode, Box<dyn std::error::Error>> {
         lr: a.lr,
         warmup: a.warmup,
         clip_norm: a.clip_norm,
+        z_reg: a.z_reg,
         val_every: a.val_every,
         seed: a.seed,
         checkpoint_every: a.checkpoint_every,

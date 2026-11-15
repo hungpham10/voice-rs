@@ -58,6 +58,7 @@ fn main() {
         grad_accum: 2,
         steps: 2,
         lr: 1e-4,
+        z_reg: 0.1,
         val_every: 50,
         seed: 42,
         warmup: 1,

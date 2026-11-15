@@ -42,6 +42,9 @@ pub struct TrainConfig {
     pub warmup: usize,
     /// Cắt gradient toàn cục nếu L2 norm vượt quá này (0 = tắt).
     pub clip_norm: f64,
+    /// Trọng số regularize RMS của z về 1.0 (rms của ref z decoder từng thấy).
+    /// `0` = tắt. z phình to làm gradient qua decoder ill-conditioned → NaN backward.
+    pub z_reg: f64,
     /// Cứ bao nhiêu bước đo val một lần.
     pub val_every: usize,
     pub seed: u64,
@@ -327,7 +330,21 @@ pub fn run_training(
             let wav = gen.forward(z, f0_tensor, false).reshape([b, n]);
             let mask = Tensor::<2>::from_data(TensorData::new(mask_host, [b, mask_frames]), &device);
             let wav_probe = wav.clone();
-            let loss = mel::mel_l1_masked(wav, target, &mel_cfg, &basis, &mask);
+            let mut loss = mel::mel_l1_masked(wav, target, &mel_cfg, &basis, &mask);
+
+            // Regularize RMS của z về 1.0 (rms thực tế của ref z — ref_input.npz
+            // rms ≈ 1.0, absmax ≈ 4.5): giữ z trên manifold decoder, tránh blowup
+            // làm gradient backward NaN.
+            if cfg.z_reg > 0.0 {
+                let z_rms = z_probe
+                    .clone()
+                    .square()
+                    .mean()
+                    .sqrt()
+                    .sub_scalar(1.0f32)
+                    .square();
+                loss = loss + z_rms * (cfg.z_reg as f32);
+            }
 
             // Đọc scalar bằng try_into_scalar (không panic khi kernel lỗi).
             let lv: f64 = loss
@@ -760,6 +777,7 @@ mod tests {
             grad_accum: 1,
             steps: 5,
             lr: 1e-4,
+            z_reg: 0.1,
             val_every: 5,
             seed: 42,
             warmup: 100,

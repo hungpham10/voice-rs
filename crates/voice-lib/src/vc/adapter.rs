@@ -149,6 +149,12 @@ impl Adapter {
         z = self.block1.forward(z);
         z = self.block2.forward(z);
         z = self.block3.forward(z);
+        // Chặn blowup: z của decoder từng thấy có absmax ≈ 4.5 (ref_input.npz).
+        // Clamp giữ z trong vùng decoder biết cách giải mã; gradient = 0 ngoài
+        // biên nên training cũng không thể đẩy z qua ngưỡng này. Cùng code path
+        // train + inference ⇒ không lệch.
+        const Z_CLAMP: f32 = 5.0;
+        z = z.clamp(-Z_CLAMP, Z_CLAMP);
         z
     }
 
@@ -395,6 +401,9 @@ mod tests {
             .to_vec();
         assert_eq!(zt.len(), zl.len());
         for (a_, b_) in zt.iter().zip(zl.iter()) {
+            // forward_to giờ clamp z về [-5, 5] (Z_CLAMP) — đối chiếu linear
+            // sau khi áp cùng clamp.
+            let b_ = b_.clamp(-5.0, 5.0);
             assert!(
                 (a_ - b_).abs() < 1e-6,
                 "TCN chưa zero-init: {a_} vs {b_}"
