@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Chạy trọn quy trình huấn luyện (ĐƯỜNG DUY NHẤT — nhiều câu/nhiều giọng, §13.6.4):
 #
-#   embed (features ContentVec) → train (adapter, dec đóng băng) → validate (cổng)
+#   embed (features ContentVec) → train (adapter, dec đóng băng) → validate (cổng) → render preview wav
 #
 #   DATA=data/vivos ./scripts/run_training.sh
+#   (sau khi train: nghe thử $DATA/bridge/preview/*.wav — PREVIEW=5 câu val đầu)
 #
 # Biến môi trường (mặc định trong ngoặc):
 #   DATA (data/vivos) · TRAIN_MANIFEST ($DATA/train.csv) · VAL_MANIFEST ($DATA/val.csv)
 #   OUT_DIR ($DATA/bridge) · CHUNK (512) · BATCH (8) · ACCUM (4) · STEPS (1500) · LR (1e-3)
 #   VAL_EVERY (50 — 0 = tắt val)
+#   PREVIEW (5 — số câu val đầu render wav nghe thử; 0 = tắt)
 #   DEVICE (cpu) · BIN_DIR (bin)
 #
 # Ưu tiên binary đã build trong ./bin/ (Colab: tải bằng ./scripts/fetch_bin.sh),
@@ -65,4 +67,25 @@ run_voice validate \
   --val-manifest "$VAL" --adapter "$OUT/adapter_best.bpk" \
   --out-report "$OUT/report.csv" --out-json "$OUT/summary.json" --device "$DEVICE"
 
-echo "✔ xong: adapter + history.csv + report.csv + summary.json ở $OUT"
+echo "== 4/4 render preview (nghe thử) =="
+PREVIEW="${PREVIEW:-5}"
+if [ "$PREVIEW" -gt 0 ]; then
+  PREV_DIR="$OUT/preview"
+  mkdir -p "$PREV_DIR"
+  # val.csv: cột 4 = wav_path (câu gốc), cột 5 = feats_path (input render).
+  tail -n +2 "$VAL" | head -"$PREVIEW" | awk -F, '{gsub(/"/,""); print $4"\t"$5}' |
+  while IFS=$'\t' read -r wav feats; do
+    [ -f "$feats" ] || continue
+    n=$(basename "$feats" .npy)
+    run_voice generate --feats "$feats" \
+      --adapter "$OUT/adapter_best.bpk" \
+      --out-wav "$PREV_DIR/${n}.wav" \
+      --device "$DEVICE"
+    echo "  ↳ $PREV_DIR/${n}.wav"
+  done
+  echo "  (nghe thử: $PREV_DIR/*.wav)"
+else
+  echo "tắt (PREVIEW=0)"
+fi
+
+echo "✔ xong: adapter + history.csv + report.csv + summary.json + preview/*.wav ở $OUT"
